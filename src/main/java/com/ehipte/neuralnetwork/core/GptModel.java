@@ -39,6 +39,72 @@ public class GptModel {
         this.finalLayer = finalLayer;
     }
 
+    public static Builder builder() {
+        return new Builder();
+    }
+
+    //логика неверна - исправить
+    public double[][] train(String inputText) {
+        double[][] output = new double[tokenizer.getVocabulary().size()][];
+        List<Integer> encoded = tokenizer.encode(inputText);
+        List<int[]> tokensData = datasetPreprocessor.getTokensData(encoded);
+        List<double[][]> vectors = new ArrayList<>();
+        for (int[] integers : tokensData) {
+            vectors.add(vectorizeService.generateVectors(integers));
+        }
+        vectors.replaceAll(doubles -> dropout.applyDropoutMaskAndScale(doubles, dropout.generateDropoutMask(doubles.length)));
+        List<double[][]> outputVectors = new ArrayList<>();
+        for (double[][] vector : vectors) {
+            double[][] outputVector = vector;
+            for (TransformerBlock transformer : transformers) {
+                outputVector = transformer.forward(outputVector);
+            }
+            outputVectors.add(outputVector);
+        }
+        outputVectors.replaceAll(layerNormalizer::normalize);
+        outputVectors.replaceAll(doubles -> processVectorsByLinearLayer(finalLayer, doubles));
+
+        return output;
+    }
+
+    public String query(String inputText) {
+        int maxNewTokens = 6;
+        List<Integer> encoded = tokenizer.encode(inputText);
+        for (int j = 0; j < maxNewTokens; j++) {
+            double[][] last = forward(encoded);
+            double[] vector = last[last.length - 1];
+            int indexMax = 0;
+            for (int i = 0; i < vector.length; i++) {
+                if (vector[i] > vector[indexMax]) {
+                    indexMax = i;
+                }
+            }
+            encoded.add(indexMax);
+        }
+        return tokenizer.decode(encoded);
+    }
+
+
+    public double[][] forward(List<Integer> encoded) {
+        List<int[]> tokensData = datasetPreprocessor.getTokensData(encoded);
+        double[][] outputVectors = vectorizeService.generateVectors(tokensData.getLast());
+        outputVectors = dropout.applyDropoutMaskAndScale(outputVectors, dropout.generateDropoutMask(outputVectors.length));
+        for (TransformerBlock transformer : transformers) {
+            outputVectors = transformer.forward(outputVectors);
+        }
+        outputVectors = layerNormalizer.normalize(outputVectors);
+        outputVectors = processVectorsByLinearLayer(finalLayer, outputVectors);
+        return outputVectors;
+    }
+
+    public double[][] processVectorsByLinearLayer(LinearLayer layer, double[][] vectors) {
+        double[][] output = new double[vectors.length][];
+        for (int i = 0; i < vectors.length; i++) {
+            output[i] = layer.propagationSignal(vectors[i]);
+        }
+        return output;
+    }
+
     public static class Builder {
 
         private int transformersBlockCount;
@@ -70,7 +136,7 @@ public class GptModel {
             return this;
         }
 
-        public Builder dropoutRate(int dropoutRate) {
+        public Builder dropoutRate(double dropoutRate) {
             this.dropoutRate = dropoutRate;
             return this;
         }
@@ -92,7 +158,7 @@ public class GptModel {
 
         public GptModel build() {
             Tokenizer tokenizer = new Tokenizer();
-            DatasetPreprocessor datasetPreprocessor = new DatasetPreprocessor();
+            DatasetPreprocessor datasetPreprocessor = new DatasetPreprocessor(inputVectorsCount, stride);
             VectorizeService vectorizeService = new VectorizeService(vocabularySize, modelDimension, inputVectorsCount);
             Dropout dropout = new Dropout(dropoutRate);
             LayerNormalizer layerNormalizer = new LayerNormalizer(inputVectorsCount);
@@ -120,6 +186,9 @@ public class GptModel {
                     finalLayer
             );
         }
+    }
 
+    public Tokenizer getTokenizer() {
+        return tokenizer;
     }
 }

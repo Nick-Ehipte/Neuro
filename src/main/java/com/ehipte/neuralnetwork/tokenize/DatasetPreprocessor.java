@@ -10,22 +10,41 @@ import java.util.List;
  */
 public class DatasetPreprocessor {
 
+    /**
+     * Максимальная длина последовательности токенов
+     */
+    private final int maxLength;
+
+    /**
+     * Смещение в выборке данных для реализации скользящего окна
+     */
+    private final int stride;
+
+    public DatasetPreprocessor(int maxLength, int stride) {
+        if (maxLength <= 0) {
+            throw new IllegalArgumentException("Длина последовательности токенов должна быть больше 0");
+        }
+        if (stride <= 0) {
+            throw new IllegalArgumentException("Смещение должно быть больше 0");
+        }
+        this.maxLength = maxLength;
+        this.stride = stride;
+    }
+
 
     /**
      * Преобразует последовательность токенов в тренировочные данные состоящие из входных и целевых данных.
      *
      * @param inputTokens входящая последовательность токенов
-     * @param maxLength   максимальная длина последовательности токенов
-     * @param stride      смещение в выборке данных для реализации скользящего окна
      * @return лист тренировочных данных
      */
     //добавить batchsize??
-    public List<TrainingExample> getTrainingData(List<Integer> inputTokens, int maxLength, int stride) {
+    public List<TrainingExample> getTrainingData(List<Integer> inputTokens) {
         List<TrainingExample> trainingData = new ArrayList<>();
 
-        List<List<Integer>> inputsData = getTokensData(inputTokens, maxLength, stride);
+        List<int[]> inputsData = getTokensData(inputTokens);
         inputTokens.removeFirst();
-        List<List<Integer>> targetData = getTokensData(inputTokens, maxLength, stride);
+        List<int[]> targetData = getTokensData(inputTokens);
 
         for (int i = 0; i < inputsData.size(); i++) {
             trainingData.add(new TrainingExample(inputsData.get(i), targetData.get(i)));
@@ -37,17 +56,15 @@ public class DatasetPreprocessor {
      * Преобразует последовательность токенов в массив последовательностей заданной длины
      *
      * @param inputTokens входящая последовательность токенов
-     * @param maxLength   максимальная длина последовательности токенов
-     * @param stride       смещение в выборке данных для реализации скользящего окна
      * @return массив последовательностей заданной длины
      */
-    private List<List<Integer>> getTokensData(List<Integer> inputTokens, int maxLength, int stride) {
-        List<List<Integer>> tokensData = new ArrayList<>();
+    public List<int[]> getTokensData(List<Integer> inputTokens) {
+        List<int[]> tokensData = new ArrayList<>();
         for (int i = 0; i < inputTokens.size(); i += stride) {
-            List<Integer> oneInput = new ArrayList<>();
+            int[] oneInput = new int[maxLength];
             if (i + maxLength < inputTokens.size()) {
-                for (int j = i; j < i + maxLength; j++) {
-                    oneInput.add(inputTokens.get(j));
+                for (int j = i, k = 0; j < i + maxLength && k < maxLength; j++, k++) {
+                    oneInput[k] = (inputTokens.get(j));
                 }
                 tokensData.add(oneInput);
             }

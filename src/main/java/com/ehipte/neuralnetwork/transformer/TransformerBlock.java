@@ -74,6 +74,12 @@ public class TransformerBlock {
         return calculatedOutput;
     }
 
+    /**
+     * Распространение сигнала в полносвязной сети.
+     *
+     * @param inputVectors матрица входных векторов
+     * @return матрица выходных векторов
+     */
     private double[][] forwardInFFN(double[][] inputVectors) {
         double[][] output = new double[inputVectors.length][];
         for (int i = 0; i < inputVectors.length; i++) {
@@ -145,7 +151,7 @@ public class TransformerBlock {
                     .inputLayer(modelDimension)
                     .hiddenLayer(modelDimension * ffnExpansionFactor)
                     .outputLayer(modelDimension)
-                    .learningRate(0)
+                    .learningRate(0.01)
                     .build();
             MultiHeadAttention multiHeadAttention = MultiHeadAttention.builder()
                     .inputVectorSize(modelDimension)

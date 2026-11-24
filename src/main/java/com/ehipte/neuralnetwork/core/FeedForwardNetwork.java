@@ -113,6 +113,7 @@ public class FeedForwardNetwork {
             return this;
         }
 
+        //изменить настройку под ллм?
         public Builder learningRate(double learningRate) {
             if (learningRate <= 0) {
                 throw new IllegalArgumentException("Скорость обучения должен быть больше 0");

@@ -21,6 +21,12 @@ public class Tokenizer {
     private final Map<String, Integer> vocabulary = new HashMap<>();
 
     /**
+     * Словарь токенов. Идентификатор токена:Последовательность символов/символ/слово
+     */
+    private final Map<Integer, String> reverseVocabulary = new HashMap<>();
+
+
+    /**
      * Ранги слияний
      */
     private final Map<Integer, Pair> mergeRanks = new TreeMap<>();
@@ -35,11 +41,6 @@ public class Tokenizer {
      */
     private Map<List<String>, Integer> uniqueWordsInSymbols = new HashMap<>();
 
-    /**
-     * Слова в тексте:частота встречаемости в тексте
-     */
-    private Map<String, Integer> wordToFrequency = new HashMap<>();
-
 
     /**
      * Тренировка токенизатора, инициализация и заполнение словаря до необходимых значений
@@ -49,11 +50,13 @@ public class Tokenizer {
      */
     public void train(String text, int vocabularySize) {
         List<String> split = splitTextToWords(text);
-        wordToFrequency = calculateFrequency(split);
+        //Слова в тексте:частота встречаемости в тексте
+        Map<String, Integer> wordToFrequency = calculateFrequency(split);
         textAsSymbols = splitTextToSymbols(text);
         initializeVocabulary(textAsSymbols); // инициализация должна быть при вообще загрузке класса
         uniqueWordsInSymbols = splitWordsToSymbols(wordToFrequency);
         bpeProcessing(vocabularySize);
+        populateReverseVocabulary();
     }
 
     /**
@@ -240,6 +243,16 @@ public class Tokenizer {
         vocabulary.putIfAbsent(wordToPopulate, vocabulary.size());
     }
 
+
+    /**
+     * Заполняем реверсивный словарь токенов
+     */
+    public void populateReverseVocabulary() {
+        for (Map.Entry<String, Integer> entry : vocabulary.entrySet()) {
+            reverseVocabulary.putIfAbsent(entry.getValue(), entry.getKey());
+        }
+    }
+
     /**
      * Вычисляем наиболее популярные пары и добавляем их в словарь и ранги слияний
      *
@@ -340,5 +353,9 @@ public class Tokenizer {
 
     public Map<String, Integer> getVocabulary() {
         return vocabulary;
+    }
+
+    public Map<Integer, String> getReverseVocabulary() {
+        return reverseVocabulary;
     }
 }
