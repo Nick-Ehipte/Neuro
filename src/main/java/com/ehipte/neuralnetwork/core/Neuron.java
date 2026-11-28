@@ -65,4 +65,8 @@ public class Neuron {
     public double getOutputSignal() {
         return outputSignal;
     }
+
+    public double getError() {
+        return error;
+    }
 }

@@ -7,6 +7,12 @@ import java.util.Arrays;
  */
 public class LayerNormalizer {
 
+    private double[][] normalizedVectors;
+    private double[][] errors;
+    private double[][] shiftErrors;
+    private double[][] scaleErrors;
+    private double[] dispersions;
+
     /**
      * Малое значение используемое для избегания ситуации деления на 0.
      */
@@ -22,10 +28,14 @@ public class LayerNormalizer {
      */
     private final double[] shift;
 
-    public LayerNormalizer(int inputVectorsCount) {
-        this.scale = new double[inputVectorsCount];
-        this.shift = new double[inputVectorsCount];
-        initialize(inputVectorsCount);
+    public LayerNormalizer(int modelDimension, int inputVectorsCount) {
+        this.errors = new double[inputVectorsCount][modelDimension];
+        this.scaleErrors = new double[inputVectorsCount][modelDimension];
+        this.shiftErrors = new double[inputVectorsCount][modelDimension];
+        this.scale = new double[modelDimension];
+        this.shift = new double[modelDimension];
+        this.dispersions = new double[inputVectorsCount];
+        initialize(modelDimension);
     }
 
     /**
@@ -38,11 +48,81 @@ public class LayerNormalizer {
         double[][] normalizedVectors = new double[inputVectors.length][];
         for (int i = 0; i < inputVectors.length; i++) {
             double mean = calculateMean(inputVectors[i]);
-            double dispersion = calculateDispersion(inputVectors[i], mean);
-            normalizedVectors[i] = normalizeVector(inputVectors[i], mean, dispersion);
+            dispersions[i] = calculateDispersion(inputVectors[i], mean);
+            normalizedVectors[i] = normalizeVector(inputVectors[i], mean, dispersions[i]);
         }
+        this.normalizedVectors = normalizedVectors;
         return normalizedVectors;
     }
+
+    /**
+     * Обратное распространение ошибки
+     *
+     * @param errors входящая матрица ошибок
+     * @return матрицу ошибок
+     */
+    public double[][] backpropagation(double[][] errors) {
+        double[][] backpropagationErrors = new double[errors.length][errors[0].length];
+        calculateShiftAndScaleErrors(errors);
+
+        double[][] scaledErrors = calculateScaledErrors(errors);
+        for (int i = 0; i < errors.length; i++) {
+            double meanScaledError = calculateMean(scaledErrors[i]);
+            double meanQ = calculateMeanQ(normalizedVectors[i], scaledErrors[i]);
+            for (int j = 0; j < errors[i].length; j++) {
+                backpropagationErrors[i][j] = (1 / Math.sqrt(dispersions[i] + EPSILON)) *
+                        (scaledErrors[i][j] - meanScaledError - (normalizedVectors[i][j] * meanQ));
+            }
+        }
+        errors = backpropagationErrors;
+        return backpropagationErrors;
+    }
+
+    /**
+     * Рассчитывает взвешенную входящую ошибку
+     *
+     * @param errors входящие ошибки
+     * @return матрица взвешенных входящих ошибок
+     */
+    private double[][] calculateScaledErrors(double[][] errors) {
+        double[][] scaledErrors = new double[errors.length][errors[0].length];
+        for (int i = 0; i < errors.length; i++) {
+            for (int j = 0; j < errors[i].length; j++) {
+                scaledErrors[i][j] = errors[i][j] * scale[j];
+            }
+        }
+        return scaledErrors;
+    }
+
+    /**
+     * Рассчитывает среднее взвешенной ошибки, умноженной на нормализованный вход.
+     *
+     * @param normalizedVector     нормализованный вектор отправляемый при прямом проходе
+     * @param scaledErrorForVector взвешенные входящие ошибки для данного вектора
+     * @return среднее взвешенной ошибки, умноженной на нормализованный вход.
+     */
+    private double calculateMeanQ(double[] normalizedVector, double[] scaledErrorForVector) {
+        double meanQ = 0.0;
+        for (int i = 0; i < normalizedVector.length; i++) {
+            meanQ += scaledErrorForVector[i] * normalizedVector[i];
+        }
+        return meanQ / normalizedVector.length;
+    }
+
+    /**
+     * Рассчитывает не аккумулированные ошибки для специальных параметров scale и shift
+     *
+     * @param errors ошибки распространяемые от следующего слоя
+     */
+    private void calculateShiftAndScaleErrors(double[][] errors) {
+        for (int i = 0; i < errors.length; i++) {
+            for (int j = 0; j < errors[i].length; j++) {
+                shiftErrors[i][j] = errors[i][j];
+                scaleErrors[i][j] = errors[i][j] * normalizedVectors[i][j];
+            }
+        }
+    }
+
 
     /**
      * Рассчитываем среднее значение вектора.
@@ -92,9 +172,9 @@ public class LayerNormalizer {
      * Инициализируем обучающие коэффициенты масштабирования и смещения. Коэффициенты масштабирования заполняем единицами,
      * а смещения нулями.
      *
-     * @param inputVectorsCount размер входной последовательности векторов
+     * @param modelDimension размер вектора
      */
-    private void initialize(int inputVectorsCount) {
+    private void initialize(int modelDimension) {
         Arrays.fill(scale, 1);
         Arrays.fill(shift, 0);
     }

@@ -1,6 +1,7 @@
 package com.ehipte.neuralnetwork.loss;
 
 public class CrossEntropyLossFunction implements LossFunction {
+
     private static final double EPSILON = 1e-15;
 
     @Override

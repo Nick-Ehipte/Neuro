@@ -14,6 +14,9 @@ public class TransformerBlock {
     private final LayerNormalizer ffnLayerNormalizer;
     private final MultiHeadAttention multiHeadAttention;
 
+    private double[][] firstDropoutMask;
+    private double[][] secondDropoutMask;
+
     private TransformerBlock(
             Dropout dropout,
             FeedForwardNetwork ffn,
@@ -44,6 +47,7 @@ public class TransformerBlock {
     public double[][] forward(double[][] inputVectors) {
         double[][] outputVectors;
         double[][] dropoutMask = dropout.generateDropoutMask(inputVectors.length);
+        firstDropoutMask = dropoutMask.clone();
         outputVectors = attentionLayerNormalizer.normalize(inputVectors);
         outputVectors = multiHeadAttention.forward(outputVectors);
         outputVectors = dropout.applyDropoutMaskAndScale(outputVectors, dropoutMask);
@@ -51,9 +55,25 @@ public class TransformerBlock {
         outputVectors = ffnLayerNormalizer.normalize(intermediateVectors);
         outputVectors = forwardInFFN(outputVectors);
         dropoutMask = dropout.generateDropoutMask(inputVectors.length);
+        secondDropoutMask = dropoutMask.clone();
         outputVectors = dropout.applyDropoutMaskAndScale(outputVectors, dropoutMask);
         outputVectors = useShortcut(intermediateVectors, outputVectors);
         return outputVectors;
+    }
+
+    public double[][] backpropagation(double[][] inputErrors) {
+        double[][] backpropagationErrors = new double[inputErrors.length][inputErrors[0].length];
+        double[][] errors = dropout.applyDropoutMaskAndScale(inputErrors, secondDropoutMask);
+        for (int i = 0; i < errors.length; i++) {
+            errors[i] = ffn.backpropagation(errors[i]);
+        }
+        errors = ffnLayerNormalizer.backpropagation(errors);
+        double[][] intermediateErrors = useShortcut(inputErrors, errors);
+        errors = dropout.applyDropoutMaskAndScale(intermediateErrors, firstDropoutMask);
+        errors = multiHeadAttention.backpropagation(errors);
+        errors = attentionLayerNormalizer.backpropagation(errors);
+        backpropagationErrors = useShortcut(errors, intermediateErrors);
+        return backpropagationErrors;
     }
 
     /**
@@ -121,7 +141,6 @@ public class TransformerBlock {
             return this;
         }
 
-
         public TransformerBlock build() {
 
             if (modelDimension <= 0) {
@@ -145,8 +164,8 @@ public class TransformerBlock {
             }
 
             Dropout dropout = new Dropout(dropoutRate);
-            LayerNormalizer attentionLayerNormalizer = new LayerNormalizer(inputVectorsCount);
-            LayerNormalizer ffnLayerNormalizer = new LayerNormalizer(inputVectorsCount);
+            LayerNormalizer attentionLayerNormalizer = new LayerNormalizer(modelDimension, inputVectorsCount);
+            LayerNormalizer ffnLayerNormalizer = new LayerNormalizer(modelDimension, inputVectorsCount);
             FeedForwardNetwork ffn = FeedForwardNetwork.builder()
                     .inputLayer(modelDimension)
                     .hiddenLayer(modelDimension * ffnExpansionFactor)

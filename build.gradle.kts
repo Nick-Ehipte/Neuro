@@ -12,6 +12,7 @@ repositories {
 dependencies {
     implementation("org.ejml:ejml-core:0.46.1")
     implementation("org.springframework.boot:spring-boot-starter:4.1.0")
+    implementation("tools.jackson.core:jackson-databind:3.3.0")
 
     compileOnly("org.projectlombok:lombok:1.18.46")
     annotationProcessor("org.projectlombok:lombok:1.18.46")

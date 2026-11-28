@@ -35,16 +35,17 @@ public class DatasetPreprocessor {
     /**
      * Преобразует последовательность токенов в тренировочные данные состоящие из входных и целевых данных.
      *
-     * @param inputTokens входящая последовательность токенов
+     * @param inputTokensSequence входящая последовательность токенов
      * @return лист тренировочных данных
      */
     //добавить batchsize??
-    public List<TrainingExample> getTrainingData(List<Integer> inputTokens) {
+    public List<TrainingExample> getTrainingData(List<Integer> inputTokensSequence) {
         List<TrainingExample> trainingData = new ArrayList<>();
 
-        List<int[]> inputsData = getTokensData(inputTokens);
-        inputTokens.removeFirst();
-        List<int[]> targetData = getTokensData(inputTokens);
+        List<int[]> inputsData = getTokensData(inputTokensSequence);
+        //мы модифицируем исходную коллекцию!!! поменять если критично
+        inputTokensSequence.removeFirst();
+        List<int[]> targetData = getTokensData(inputTokensSequence);
 
         for (int i = 0; i < inputsData.size(); i++) {
             trainingData.add(new TrainingExample(inputsData.get(i), targetData.get(i)));
@@ -53,13 +54,22 @@ public class DatasetPreprocessor {
     }
 
     /**
-     * Преобразует последовательность токенов в массив последовательностей заданной длины
+     * Преобразует последовательность токенов в массив последовательностей заданной длины.
      *
      * @param inputTokens входящая последовательность токенов
-     * @return массив последовательностей заданной длины
+     * @return массив последовательностей заданной длины, возвращает лист с одной последовательностью токенов,
+     * если количество токенов меньше максимальной длины
      */
     public List<int[]> getTokensData(List<Integer> inputTokens) {
         List<int[]> tokensData = new ArrayList<>();
+        if (inputTokens.size() <= maxLength) {
+            int[] input = new int[inputTokens.size()];
+            for (int i = 0; i < inputTokens.size(); i++) {
+                input[i] = inputTokens.get(i);
+            }
+            tokensData.add(input);
+            return tokensData;
+        }
         for (int i = 0; i < inputTokens.size(); i += stride) {
             int[] oneInput = new int[maxLength];
             if (i + maxLength < inputTokens.size()) {

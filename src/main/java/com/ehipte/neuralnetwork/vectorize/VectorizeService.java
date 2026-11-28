@@ -3,12 +3,19 @@ package com.ehipte.neuralnetwork.vectorize;
 import com.ehipte.neuralnetwork.weights.NormalInitializer;
 import com.ehipte.neuralnetwork.weights.WeightInitializer;
 
+import java.util.HashMap;
+import java.util.Map;
+
 /**
  * Класс отвечающий за создание векторных представлений токенов.
  */
 public class VectorizeService {
 
     private final WeightInitializer weightInitializer = new NormalInitializer();
+
+    private int[] inputTokens;
+    private final Map<Integer, double[]> tokenEmbeddingsErrors;
+    private double[][] positionEmbeddingsErrors;
 
     /**
      * Веса вложений
@@ -35,6 +42,7 @@ public class VectorizeService {
         this.tokenDataSize = tokenDataSize;
         this.tokenEmbeddings = new double[vocabularySize][embeddingSize];
         this.positionEmbeddings = new double[embeddingSize][tokenDataSize];
+        this.tokenEmbeddingsErrors = new HashMap<>();
         initializeEmbeddingWeights(embeddingSize);
     }
 
@@ -45,11 +53,23 @@ public class VectorizeService {
      * @return векторное представление последовательности токенов
      */
     public double[][] generateVectors(int[] tokens) {
-        double[][] vectors = new double[tokenDataSize][embeddingSize];
+        inputTokens = tokens;
+        double[][] vectors = new double[tokens.length][];
         for (int i = 0; i < tokens.length; i++) {
             vectors[i] = calculateFinalVector(i, tokens[i], embeddingSize);
         }
         return vectors;
+    }
+
+    public void backpropagation(double[][] errors) {
+        tokenEmbeddingsErrors.clear();
+        for (int i = 0; i < inputTokens.length; i++) {
+            if (tokenEmbeddingsErrors.containsKey(inputTokens[i])) {
+                tokenEmbeddingsErrors.put(inputTokens[i], sumRows(tokenEmbeddingsErrors.get(inputTokens[i]), errors[i]));
+            }
+            tokenEmbeddingsErrors.put(inputTokens[i], errors[i]);
+        }
+        positionEmbeddingsErrors = errors;
     }
 
     /**
@@ -68,6 +88,14 @@ public class VectorizeService {
             finalVector[i] = tokenEmbedding[i] + positionEmbedding[i];
         }
         return finalVector;
+    }
+
+    private double[] sumRows(double[] firstRow, double[] secondRow) {
+        double[] sum = new double[firstRow.length];
+        for (int i = 0; i < firstRow.length; i++) {
+            sum[i] = firstRow[i] + secondRow[i];
+        }
+        return sum;
     }
 
     /**

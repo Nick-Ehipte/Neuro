@@ -24,15 +24,7 @@ public class FeedForwardNetwork {
             signals = layer.propagationSignal(signals);
         }
         double[] errors = calculateErrors(correctAnswer, signals);
-        for (int i = layers.size() - 1; i >= 0; i--) {
-            LinearLayer currentLayer = layers.get(i);
-
-            LinearLayer nextLayer = i < layers.size() - 1
-                    ? layers.get(i + 1)
-                    : null;
-
-            errors = currentLayer.backpropagationError(errors, nextLayer);
-        }
+        errors = backpropagation(errors);
 
         for (LinearLayer layer : layers) {
             layer.updateWeights(learningRate);
@@ -54,6 +46,21 @@ public class FeedForwardNetwork {
             signals = layer.propagationSignal(signals);
         }
         return signals;
+    }
+
+    public double[] backpropagation(double[] errors) {
+        double[] backpropagationErrors = errors.clone();
+        for (int i = layers.size() - 1; i >= 0; i--) {
+
+            LinearLayer currentLayer = layers.get(i);
+
+            LinearLayer nextLayer = i < layers.size() - 1
+                    ? layers.get(i + 1)
+                    : null;
+
+            backpropagationErrors = currentLayer.backpropagationError(backpropagationErrors, nextLayer);
+        }
+        return backpropagationErrors;
     }
 
     private double[] calculateErrors(double[] correctAnswer, double[] outputSignals) {

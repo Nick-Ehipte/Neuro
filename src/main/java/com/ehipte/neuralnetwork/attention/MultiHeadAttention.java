@@ -9,9 +9,13 @@ import java.util.List;
 public class MultiHeadAttention {
 
     private final List<SelfAttention> heads;
+    private final int inputVectorsCount;
+    private final int inputVectorSize;
 
     private MultiHeadAttention(Builder builder) {
         this.heads = builder.heads;
+        this.inputVectorsCount = builder.inputVectorsCount;
+        this.inputVectorSize = builder.inputVectorSize;
     }
 
     /**
@@ -27,6 +31,25 @@ public class MultiHeadAttention {
             vectorsList.add(head.generateContextVectors(inputTokenEmbedding));
         }
         return concatenateVectors(vectorsList, inputTokenEmbedding.length, inputTokenEmbedding[0].length);
+    }
+
+    public double[][] backpropagation(double[][] errors) {
+        double[][] backpropagationErrors = new double[errors.length][errors[0].length];
+        List<double[][]> errorsFromHeads = new ArrayList<>();
+
+        int outputVectorSizeFromHead = heads.getFirst().getOutputVectorSize();
+        List<double[][]> errorsMatrixToHeads = splitErrorsMatrixToHeadSize(errors, outputVectorSizeFromHead);
+        for (int i = 0; i < heads.size(); i++) {
+            errorsFromHeads.add(heads.get(i).backpropagation(errorsMatrixToHeads.get(i)));
+        }
+        for (int i = 0; i < errors.length; i++) {
+            for (int j = 0; j < inputVectorSize; j++) {
+                for (double[][] errorsFromHead : errorsFromHeads) {
+                    backpropagationErrors[i][j] += errorsFromHead[i][j];
+                }
+            }
+        }
+        return backpropagationErrors;
     }
 
     /**
@@ -47,6 +70,27 @@ public class MultiHeadAttention {
             }
         }
         return contextVectors;
+    }
+
+    /**
+     * Разделяет матрицу входящих ошибок на матрицы ошибок для каждой головы.
+     *
+     * @param errors                   матрица входящих ошибок
+     * @param outputVectorSizeFromHead выходной размер вектора от каждой головы
+     * @return лист матриц ошибок для каждой головы.
+     */
+    private List<double[][]> splitErrorsMatrixToHeadSize(double[][] errors, int outputVectorSizeFromHead) {
+        List<double[][]> errorsToHeads = new ArrayList<>();
+        for (int i = 0; i < errors[0].length; i += outputVectorSizeFromHead) {
+            double[][] errorsToHead = new double[errors.length][outputVectorSizeFromHead];
+            for (int j = i, k = 0; j < i + outputVectorSizeFromHead; j++, k++) {
+                for (int l = 0; l < errors.length; l++) {
+                    errorsToHead[l][k] = errors[l][j];
+                }
+            }
+            errorsToHeads.add(errorsToHead);
+        }
+        return errorsToHeads;
     }
 
 
@@ -101,8 +145,8 @@ public class MultiHeadAttention {
             }
             for (int i = 0; i < headsCount; i++) {
                 SelfAttention head = new SelfAttention(
-                        inputVectorsCount,
                         inputVectorSize,
+                        inputVectorsCount,
                         inputVectorSize / headsCount,
                         dropoutRate
                 );

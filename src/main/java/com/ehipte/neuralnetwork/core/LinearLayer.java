@@ -2,7 +2,7 @@ package com.ehipte.neuralnetwork.core;
 
 public class LinearLayer {
 
-    private Neuron[] neurons;
+    private final Neuron[] neurons;
 
     private boolean isFirstLayer = false;
     private boolean isLastLayer = false;
@@ -33,11 +33,12 @@ public class LinearLayer {
                 neurons[i].setError(errors[i]);
             }
             return errors;
-        } else if (isFirstLayer) {
-            return new double[0];
         } else {
-            if (!(errors.length == nextLayer.neurons.length) || !(nextLayer.neurons[0].getWeight().length == neurons.length)) {
-                throw new IllegalStateException("Несовпадение числа ошибок и количества нейронов или количества весов и их нейронов");
+            if (!(errors.length == nextLayer.neurons.length)) {
+                throw new IllegalStateException("Несовпадение количества ошибок и количества нейронов");
+            }
+            if (!(nextLayer.neurons[0].getWeight().length == neurons.length)) {
+                throw new IllegalStateException("Несовпадение количества весов следующего слоя и количества нейронов предыдущего");
             }
             double[] errorsOutput = new double[neurons.length];
             for (int i = 0; i < neurons.length; i++) {
@@ -50,6 +51,19 @@ public class LinearLayer {
             }
             return errorsOutput;
         }
+    }
+
+    public double[] calculateOutputLinearInputError(double[] errors) {
+        if (errors.length != neurons.length) {
+            throw new IllegalStateException("Несовпадение количества ошибок и нейронов");
+        }
+        double[] errorsOutput = new double[neurons[0].getWeight().length];
+        for (int i = 0; i < errorsOutput.length; i++) {
+            for (int j = 0; j < errors.length; j++) {
+                errorsOutput[i] += errors[j] * neurons[j].getWeight()[i];
+            }
+        }
+        return errorsOutput;
     }
 
     public void updateWeights(double learningRate) {

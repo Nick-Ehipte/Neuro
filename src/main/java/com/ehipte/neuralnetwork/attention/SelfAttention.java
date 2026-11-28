@@ -5,6 +5,8 @@ import com.ehipte.neuralnetwork.transformer.Dropout;
 import com.ehipte.neuralnetwork.weights.WeightInitializer;
 import com.ehipte.neuralnetwork.weights.XavierWeightsInitializer;
 
+import java.util.Arrays;
+
 /**
  * Класс реализующий механизм самовнимания
  */
@@ -13,6 +15,17 @@ public class SelfAttention {
     private final SoftmaxActivationFunction softmaxFunction;
     private final WeightInitializer weightInitializer;
     private final Dropout dropout;
+    private double[][] input;
+    private double[][] dropoutMask;
+
+    private double[][] keyVectors;
+    private double[][] queryVectors;
+    private double[][] valueVectors;
+    private double[][] attentionWeights;
+
+    private double[][] keyWeightsErrors;
+    private double[][] queryWeightsErrors;
+    private double[][] valueWeightsErrors;
 
     /**
      * Веса векторов ключей
@@ -22,6 +35,7 @@ public class SelfAttention {
     /**
      * Веса векторов запросов
      */
+
     private double[][] queryWeights;
 
     /**
@@ -30,21 +44,20 @@ public class SelfAttention {
     private double[][] valueWeights;
 
     /**
-     * Размер поступающей последовательности токенов
-     */
-    private final int numberOfInputEmbeddings;
-
-    /**
      * Выходной размер контекстного вектора
      */
     private final int outputVectorSize;
 
-    public SelfAttention(int numberOfInputEmbeddings, int inputEmbeddingSize, int outputVectorSize, double dropoutRate) {
+    public SelfAttention(int inputEmbeddingSize, int inputVectorsCount, int outputVectorSize, double dropoutRate) {
         this.softmaxFunction = new SoftmaxActivationFunction();
         this.weightInitializer = new XavierWeightsInitializer();
         this.dropout = new Dropout(dropoutRate);
-        this.numberOfInputEmbeddings = numberOfInputEmbeddings;
         this.outputVectorSize = outputVectorSize;
+        //скорее всего ошибка в размерах
+        this.valueWeightsErrors = new double[inputVectorsCount][outputVectorSize];
+        this.keyWeightsErrors = new double[inputVectorsCount][outputVectorSize];
+        this.queryWeightsErrors = new double[inputVectorsCount][outputVectorSize];
+
 
         initializeWeightsMatrix(inputEmbeddingSize, outputVectorSize);
     }
@@ -56,24 +69,135 @@ public class SelfAttention {
      * @return матрицу контекстных векторов
      */
     public double[][] generateContextVectors(double[][] inputTokenEmbedding) {
+        input = inputTokenEmbedding;
         double[][] contextVectors;
 
-        double[][] keysVectors = calculateProjectionVectors(inputTokenEmbedding, keyWeights, outputVectorSize);
-        double[][] queryVectors = calculateProjectionVectors(inputTokenEmbedding, queryWeights, outputVectorSize);
-        double[][] valueVectors = calculateProjectionVectors(inputTokenEmbedding, valueWeights, outputVectorSize);
+        keyVectors = calculateProjectionVectors(inputTokenEmbedding, keyWeights, outputVectorSize);
+        queryVectors = calculateProjectionVectors(inputTokenEmbedding, queryWeights, outputVectorSize);
+        valueVectors = calculateProjectionVectors(inputTokenEmbedding, valueWeights, outputVectorSize);
 
-        double[][] attentionScores = calculateAttentionScoreMatrix(queryVectors, keysVectors);
+        double[][] attentionScores = calculateAttentionScoreMatrix(queryVectors, keyVectors);
         attentionScores = scaleAttentionScores(attentionScores);
         double[][] normalizedAttentionWeights = applySoftmax(attentionScores);
-        double[][] hideMask = generateHideMask(numberOfInputEmbeddings);
+        double[][] hideMask = generateHideMask(inputTokenEmbedding.length);
         double[][] normalizedWeightsAfterHideMask = applyHideMaskAndNormalizeWeights(normalizedAttentionWeights, hideMask);
         // не забыть что во время тренировки отсев включён, а во время обычного запроса выключен
-        double[][] dropoutMask = dropout.generateDropoutMask(numberOfInputEmbeddings);
-        double[][] attentionWeightsAfterDropoutMask = dropout.applyDropoutMaskAndScale(normalizedWeightsAfterHideMask, dropoutMask);
-        contextVectors = calculateContextVectors(valueVectors, attentionWeightsAfterDropoutMask);
+        dropoutMask = dropout.generateDropoutMask(inputTokenEmbedding.length);
+        attentionWeights = dropout.applyDropoutMaskAndScale(normalizedWeightsAfterHideMask, dropoutMask);
+        contextVectors = calculateContextVectors(valueVectors, attentionWeights);
 
         return contextVectors;
     }
+
+    public double[][] backpropagation(double[][] errors) {
+        clearErrorsMatrix();
+        // поменять переменные? вынести переменные наверх в поля inputEmbeddingSize и inputVectorsCount
+        double[][] keyErrors = new double[errors.length][outputVectorSize];
+        double[][] queryErrors = new double[errors.length][outputVectorSize];
+        double[][] valueErrors = new double[errors.length][outputVectorSize];
+        double[][] backpropagationErrors = new double[input.length][input[0].length];
+        double[][] backpropagationErrorsFromValue = new double[input.length][input[0].length];
+        double[][] backpropagationErrorsFromKey = new double[input.length][input[0].length];
+        double[][] backpropagationErrorsFromQuery = new double[input.length][input[0].length];
+        double[][] attentionWeightsErrors = new double[input.length][input[0].length];
+        double[][] attentionScoreErrors = new double[input.length][input[0].length];
+
+        //valueErrors вынести в переменную,как и другие проекционные ошибки
+        for (int i = 0; i < errors.length; i++) {
+            for (int j = 0; j < errors[i].length; j++) {
+                for (int k = 0; k < attentionWeights.length; k++) {
+                    valueErrors[i][j] += errors[k][j] * attentionWeights[k][i];
+                }
+            }
+        }
+        for (int i = 0; i < valueErrors.length; i++) {
+            for (int j = 0; j < valueErrors[i].length; j++) {
+                for (int k = 0; k < input.length; k++) {
+                    valueWeightsErrors[i][j] += input[k][i] * valueErrors[k][j];
+                }
+            }
+        }
+        for (int i = 0; i < valueErrors.length; i++) {
+            for (int j = 0; j < valueWeights.length; j++) {
+                for (int k = 0; k < valueErrors[i].length; k++) {
+                    backpropagationErrorsFromValue[i][j] += valueErrors[i][k] * valueWeights[j][k];
+                }
+            }
+        }
+        for (int i = 0; i < errors.length; i++) {
+            for (int j = 0; j < valueVectors.length; j++) {
+                for (int k = 0; k < errors[i].length; k++) {
+                    attentionWeightsErrors[i][j] += errors[i][k] * valueVectors[j][k];
+                }
+            }
+        }
+        attentionWeightsErrors = dropout.applyDropoutMaskAndScale(attentionWeightsErrors, dropoutMask);
+        for (int i = 0; i < attentionWeights.length; i++) {
+            double sum = 0.0;
+
+            for (int j = 0; j < attentionWeights[i].length; j++) {
+                sum += attentionWeightsErrors[i][j] * attentionWeights[i][j];
+            }
+            for (int j = 0; j < attentionWeights[i].length; j++) {
+                attentionScoreErrors[i][j] = attentionWeights[i][j] * (attentionWeightsErrors[i][j] - sum);
+            }
+        }
+        for (int i = 0; i < attentionScoreErrors.length; i++) {
+            for (int j = 0; j < queryVectors[0].length; j++) {
+                for (int k = 0; k < attentionScoreErrors[i].length; k++) {
+                    queryErrors[i][j] += attentionScoreErrors[i][k] * keyVectors[k][j];
+                }
+                queryErrors[i][j] /= Math.sqrt(outputVectorSize);
+            }
+        }
+
+        for (int i = 0; i < attentionScoreErrors.length; i++) {
+            for (int j = 0; j < keyVectors[0].length; j++) {
+                for (int k = 0; k < attentionScoreErrors.length; k++) {
+                    keyErrors[i][j] += attentionScoreErrors[k][i] * queryVectors[k][j];
+                }
+                keyErrors[i][j] /= Math.sqrt(32);
+            }
+        }
+        for (int i = 0; i < keyErrors.length; i++) {
+            for (int j = 0; j < keyErrors[i].length; j++) {
+                for (int k = 0; k < input.length; k++) {
+                    keyWeightsErrors[i][j] += input[k][i] * keyErrors[k][j];
+                }
+            }
+        }
+        for (int i = 0; i < queryErrors.length; i++) {
+            for (int j = 0; j < queryErrors[i].length; j++) {
+                for (int k = 0; k < input.length; k++) {
+                    queryWeightsErrors[i][j] += input[k][i] * queryErrors[k][j];
+                }
+            }
+        }
+
+        for (int i = 0; i < keyErrors.length; i++) {
+            for (int j = 0; j < keyWeights.length; j++) {
+                for (int k = 0; k < keyErrors[i].length; k++) {
+                    backpropagationErrorsFromKey[i][j] += keyErrors[i][k] * keyWeights[j][k];
+                }
+            }
+        }
+        for (int i = 0; i < queryErrors.length; i++) {
+            for (int j = 0; j < queryWeights.length; j++) {
+                for (int k = 0; k < queryErrors[i].length; k++) {
+                    backpropagationErrorsFromQuery[i][j] += queryErrors[i][k] * queryWeights[j][k];
+                }
+            }
+        }
+
+        for (int i = 0; i < backpropagationErrors.length; i++) {
+            for (int j = 0; j < backpropagationErrors[i].length; j++) {
+                backpropagationErrors[i][j] = backpropagationErrorsFromValue[i][j] + backpropagationErrorsFromQuery[i][j]
+                        + backpropagationErrorsFromKey[i][j];
+            }
+        }
+        return backpropagationErrors;
+    }
+
 
     /**
      * Рассчитывает проекционные (ключи, запросы, значения) вектора
@@ -83,7 +207,8 @@ public class SelfAttention {
      * @param outputVectorSize    размер выходного вектора
      * @return матрицу проекционных (ключей, запросов, значений) векторов
      */
-    private double[][] calculateProjectionVectors(double[][] inputTokenEmbedding, double[][] weights, int outputVectorSize) {
+    private double[][] calculateProjectionVectors(double[][] inputTokenEmbedding, double[][] weights,
+                                                  int outputVectorSize) {
         double[][] projectionVectors = new double[inputTokenEmbedding.length][outputVectorSize];
 
         for (int i = 0; i < inputTokenEmbedding.length; i++) {
@@ -129,7 +254,7 @@ public class SelfAttention {
      * @return матрицу показателей внимания
      */
     private double[][] calculateAttentionScoreMatrix(double[][] queryVectors, double[][] keysVectors) {
-        double[][] attentionScoreMatrix = new double[numberOfInputEmbeddings][numberOfInputEmbeddings];
+        double[][] attentionScoreMatrix = new double[queryVectors.length][queryVectors.length];
         for (int i = 0; i < queryVectors.length; i++) {
             for (int j = 0; j < keysVectors.length; j++) {
                 attentionScoreMatrix[i][j] = calculateAttentionScore(queryVectors[i], keysVectors[j]);
@@ -243,15 +368,34 @@ public class SelfAttention {
         this.queryWeights = new double[inputs][outputs];
         this.valueWeights = new double[inputs][outputs];
         for (int i = 0; i < keyWeights.length; i++) {
-            keyWeights[i] = weightInitializer.generateWeights(inputs, outputs);
+            //to do переделать инициализатор на работу с матрицами
+            //костыль, поменял местами inputs и outputs, чтобы размерности были правильные
+            keyWeights[i] = weightInitializer.generateWeights(outputs, inputs);
         }
 
         for (int i = 0; i < queryWeights.length; i++) {
-            queryWeights[i] = weightInitializer.generateWeights(inputs, outputs);
+            queryWeights[i] = weightInitializer.generateWeights(outputs, inputs);
         }
 
         for (int i = 0; i < valueWeights.length; i++) {
-            valueWeights[i] = weightInitializer.generateWeights(inputs, outputs);
+            valueWeights[i] = weightInitializer.generateWeights(outputs, inputs);
         }
+    }
+
+    public void clearErrorsMatrix() {
+        for (double[] keyWeightsError : keyWeightsErrors) {
+            Arrays.fill(keyWeightsError, 0);
+        }
+        for (double[] queryWeightsError : queryWeightsErrors) {
+            Arrays.fill(queryWeightsError, 0);
+        }
+        for (double[] valueWeightsError : valueWeightsErrors) {
+            Arrays.fill(valueWeightsError, 0);
+        }
+
+    }
+
+    public int getOutputVectorSize() {
+        return outputVectorSize;
     }
 }
