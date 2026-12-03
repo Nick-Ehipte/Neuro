@@ -30,3 +30,6 @@ tasks.test {
 tasks.withType<JavaCompile>().configureEach {
     options.encoding = "UTF-8"
 }
+tasks.withType<Test>().configureEach {
+    maxHeapSize = "4g"
+}
