@@ -1,8 +1,8 @@
 package com.ehipte.neuralnetwork.llm.core.ffn;
 
+import com.ehipte.neuralnetwork.llm.core.Trainable;
 import com.ehipte.neuralnetwork.llm.core.activation.ActivationFunction;
 import com.ehipte.neuralnetwork.llm.core.activation.GeluActivationFunction;
-import com.ehipte.neuralnetwork.llm.core.Trainable;
 import com.ehipte.neuralnetwork.llm.core.parameters.Parameter;
 
 import java.util.ArrayList;
@@ -25,8 +25,13 @@ public class FeedForwardNetwork implements Trainable {
 
     public double[][] forward(double[][] inputSignals) {
         double[][] signals = inputSignals.clone();
-        for (LinearLayer layer : layers) {
-            signals = layer.forward(signals);
+        for (int i = 0; i < layers.size(); i++) {
+            if (i == layers.size() - 1) {
+                signals = layers.get(i).forward(signals);
+            } else {
+                signals = layers.get(i).forward(signals);
+                signals = applyActivationFunction(signals);
+            }
         }
         return signals;
     }
@@ -38,17 +43,28 @@ public class FeedForwardNetwork implements Trainable {
                 backpropagationErrors = layers.get(i).backward(backpropagationErrors);
             } else {
                 backpropagationErrors = layers.get(i).backward(backpropagationErrors);
-                backpropagationErrors = applyDerivativeActivationFunction(backpropagationErrors);
+                backpropagationErrors = applyDerivativeActivationFunction(backpropagationErrors, layers.get(i).getInput());
             }
         }
         return backpropagationErrors;
     }
 
-    private double[][] applyDerivativeActivationFunction(double[][] outputSignals) {
+    private double[][] applyActivationFunction(double[][] matrix) {
+        double[][] matrixAfterActivation = new double[matrix.length][matrix[0].length];
+        for (int i = 0; i < matrix.length; i++) {
+            for (int j = 0; j < matrix[i].length; j++) {
+                matrix[i][j] = activationFunction.activate(matrix[i][j]);
+            }
+        }
+        return matrixAfterActivation;
+    }
+
+
+    private double[][] applyDerivativeActivationFunction(double[][] outputSignals, double[][] inputSignals) {
         double[][] output = new double[outputSignals.length][outputSignals[0].length];
         for (int i = 0; i < outputSignals.length; i++) {
             for (int j = 0; j < outputSignals[i].length; j++) {
-                output[i][j] = activationFunction.derivative(outputSignals[i][j]);
+                output[i][j] = outputSignals[i][j] * activationFunction.derivative(inputSignals[i][j]);
             }
         }
         return output;

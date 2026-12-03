@@ -51,9 +51,9 @@ public class LayerNormalizer implements Trainable {
             dispersions[i] = calculateDispersion(inputVectors[i], mean);
             normalizedVectors[i] = normalizeVector(inputVectors[i], mean, dispersions[i]);
         }
-        for (int i = 0; i < normalizedVectors.length; i++) {
-            for (int j = 0; j < normalizedVectors[i].length; j++) {
-                output[i][j] = output[i][j] * scale.getValues()[j] + shift.getValues()[j];
+        for (int i = 0; i < inputVectors.length; i++) {
+            for (int j = 0; j < inputVectors[i].length; j++) {
+                output[i][j] = normalizedVectors[i][j] * scale.getValues()[j] + shift.getValues()[j];
             }
         }
         return output;
@@ -68,10 +68,11 @@ public class LayerNormalizer implements Trainable {
      * @return нормализованный вектор, значение которого масштабированы и смещены согласно коэффициентам.
      */
     private double[] normalizeVector(double[] inputVector, double mean, double dispersion) {
+        double[] normalizedVector = new double[inputVector.length];
         for (int i = 0; i < inputVector.length; i++) {
-            inputVector[i] = ((inputVector[i] - mean) / Math.sqrt(dispersion + EPSILON));
+            normalizedVector[i] = ((inputVector[i] - mean) / Math.sqrt(dispersion + EPSILON));
         }
-        return inputVector;
+        return normalizedVector;
     }
 
     /**

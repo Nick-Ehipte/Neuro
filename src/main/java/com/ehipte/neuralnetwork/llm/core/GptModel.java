@@ -139,15 +139,14 @@ public class GptModel {
     }
 
     public void backward(double[][] errors) {
-        double[][] intermediateErrors = finalLayer.backward(errors);
-        double[][] backpropagation = layerNormalizer.backward(intermediateErrors);
+        errors = finalLayer.backward(errors);
+        double[][] backpropagation = layerNormalizer.backward(errors);
         for (TransformerBlock transformer : transformers) {
             backpropagation = transformer.backward(backpropagation);
         }
         backpropagation = dropout.applyDropoutMaskAndScale(backpropagation, dropoutMask);
         embedding.backward(backpropagation);
     }
-
 
     private double calculateLoss(double[][] logits, int[] targetTokens) {
         double loss = 0.0;

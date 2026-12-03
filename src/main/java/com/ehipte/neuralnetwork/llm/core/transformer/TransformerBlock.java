@@ -1,9 +1,9 @@
 package com.ehipte.neuralnetwork.llm.core.transformer;
 
 import com.ehipte.neuralnetwork.llm.core.Trainable;
-import com.ehipte.neuralnetwork.llm.core.transformer.attention.MultiHeadAttention;
 import com.ehipte.neuralnetwork.llm.core.ffn.FeedForwardNetwork;
 import com.ehipte.neuralnetwork.llm.core.parameters.Parameter;
+import com.ehipte.neuralnetwork.llm.core.transformer.attention.MultiHeadAttention;
 
 import java.util.ArrayList;
 import java.util.List;

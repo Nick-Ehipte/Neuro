@@ -1,8 +1,6 @@
 package com.ehipte.neuralnetwork.llm.core.ffn;
 
 import com.ehipte.neuralnetwork.llm.core.Trainable;
-import com.ehipte.neuralnetwork.llm.core.activation.ActivationFunction;
-import com.ehipte.neuralnetwork.llm.core.activation.GeluActivationFunction;
 import com.ehipte.neuralnetwork.llm.core.parameters.MatrixParameter;
 import com.ehipte.neuralnetwork.llm.core.parameters.Parameter;
 import com.ehipte.neuralnetwork.llm.core.parameters.VectorParameter;
@@ -17,7 +15,6 @@ public class LinearLayer implements Trainable {
 
     private final Parameter<double[][]> weights;
     private final Parameter<double[]> bias;
-    private final ActivationFunction activationFunction;
     private final WeightInitializer weightInitializer;
 
     private double[][] input;
@@ -29,7 +26,6 @@ public class LinearLayer implements Trainable {
         this.outputVectorSize = outputVectorSize;
         this.weights = new MatrixParameter(new double[inputVectorSize][outputVectorSize], new double[inputVectorSize][outputVectorSize]);
         this.bias = new VectorParameter(new double[outputVectorSize], new double[outputVectorSize]);
-        this.activationFunction = new GeluActivationFunction();
         this.weightInitializer = new XavierWeightsInitializer();
         initializeParameters(inputVectorSize, outputVectorSize);
     }
@@ -40,11 +36,6 @@ public class LinearLayer implements Trainable {
         for (int i = 0; i < output.length; i++) {
             for (int j = 0; j < output[i].length; j++) {
                 output[i][j] = output[i][j] + bias.getValues()[j];
-            }
-        }
-        for (int i = 0; i < output.length; i++) {
-            for (int j = 0; j < output[i].length; j++) {
-                output[i][j] = activationFunction.activate(output[i][j]);
             }
         }
         return output;
@@ -129,5 +120,9 @@ public class LinearLayer implements Trainable {
 
     public int getInputVectorSize() {
         return inputVectorSize;
+    }
+
+    public double[][] getInput() {
+        return input;
     }
 }
