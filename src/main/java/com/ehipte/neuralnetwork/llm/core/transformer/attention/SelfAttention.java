@@ -206,7 +206,9 @@ public class SelfAttention implements Trainable {
         for (int i = 0; i < attentionWeights.length; i++) {
             for (int j = 0; j < attentionWeights[i].length; j++) {
                 if (hideMask[i][j] == Double.NEGATIVE_INFINITY) {
-                    attentionWeights[i][j] = Double.NEGATIVE_INFINITY;
+                    hided[i][j] = Double.NEGATIVE_INFINITY;
+                } else {
+                    hided[i][j] = attentionWeights[i][j];
                 }
             }
         }

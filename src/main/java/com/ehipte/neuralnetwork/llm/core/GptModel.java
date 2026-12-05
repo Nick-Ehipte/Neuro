@@ -38,9 +38,9 @@ public class GptModel {
     private final int maxNewTokens = 32;
     private double learningRate;
     //to do Задавать извне? через конструктор?
-    private int topK = 50;
+    private int topK;
     //to do Задавать извне? через конструктор?
-    private double temperature = 0.1;
+    private double temperature;
 
     private GptModel(
             Tokenizer tokenizer,
@@ -107,10 +107,9 @@ public class GptModel {
         for (int j = 0; j < maxNewTokens; j++) {
             double[][] logits = forward(contextManager.processContext(context), false);
             double[] last = logits[logits.length - 1];
-            //to do использовать температуру и topK
-            int indexMax = calculateIndexWithMaxFrequency(last);
-            context.add(indexMax);
-            output.add(indexMax);
+            int index = calculateTokenIndex(last);
+            context.add(index);
+            output.add(index);
         }
         return tokenizer.decode(output);
     }
@@ -138,6 +137,11 @@ public class GptModel {
         return logits;
     }
 
+    /**
+     * Обратное распространение сигнала
+     *
+     * @param errors матрица ошибок
+     */
     public void backward(double[][] errors) {
         errors = finalLayer.backward(errors);
         double[][] backpropagation = layerNormalizer.backward(errors);
@@ -160,6 +164,133 @@ public class GptModel {
         return loss / logits.length;
     }
 
+    public TopKLogits applyTopK(double[] logits) {
+        double[] topKLogits = new double[topK];
+        int[] indexes = new int[topK];
+
+        for (int i = 0, j = 0; i < logits.length; i++) {
+            if (j == 0) {
+                topKLogits[j] = logits[i];
+                indexes[j] = i;
+                j++;
+            } else if (j < topK) {
+                topKLogits[j] = logits[i];
+                indexes[j] = i;
+                int parentIndex = (j - 1) / 2;
+                int indexTopK = j;
+                while (topKLogits[indexTopK] < topKLogits[parentIndex]) {
+                    swapElements(topKLogits, indexes, indexTopK, parentIndex);
+                    indexTopK = parentIndex;
+                    parentIndex = (indexTopK - 1) / 2;
+                }
+                j++;
+            } else {
+                if (logits[i] > topKLogits[0]) {
+                    topKLogits[0] = logits[i];
+                    indexes[0] = i;
+
+                    int indexTopK = 0;
+                    int childIndex;
+                    int firstChildIndex = 1;
+                    int secondChildIndex = 2;
+
+                    if (firstChildIndex >= topK) {
+                        continue;
+                    }
+
+                    if (secondChildIndex == topK) {
+                        childIndex = firstChildIndex;
+                    } else if (topKLogits[firstChildIndex] <= topKLogits[secondChildIndex]) {
+                        childIndex = firstChildIndex;
+                    } else {
+                        childIndex = secondChildIndex;
+                    }
+
+                    while (topKLogits[indexTopK] > topKLogits[childIndex]) {
+                        swapElements(topKLogits, indexes, indexTopK, childIndex);
+                        indexTopK = childIndex;
+                        firstChildIndex = indexTopK * 2 + 1;
+                        secondChildIndex = indexTopK * 2 + 2;
+
+                        if (firstChildIndex >= topK) {
+                            break;
+                        }
+
+                        if (secondChildIndex >= topK) {
+                            childIndex = firstChildIndex;
+                        } else if (topKLogits[firstChildIndex] <= topKLogits[secondChildIndex]) {
+                            childIndex = firstChildIndex;
+                        } else {
+                            childIndex = secondChildIndex;
+                        }
+                    }
+                }
+            }
+        }
+        return new TopKLogits(topKLogits, indexes);
+    }
+
+    private void swapElements(double[] topKLogits, int[] indexes, int firstIndex, int secondIndex) {
+        double logit = topKLogits[secondIndex];
+        int index = indexes[secondIndex];
+        topKLogits[secondIndex] = topKLogits[firstIndex];
+        indexes[secondIndex] = indexes[firstIndex];
+        topKLogits[firstIndex] = logit;
+        indexes[firstIndex] = index;
+    }
+
+    private int calculateTokenIndex(double[] logits) {
+        if (temperature <= 0.0) {
+            int bestIndex = 0;
+            for (int i = 1; i < logits.length; i++) {
+                if (logits[i] > logits[bestIndex]) {
+                    bestIndex = i;
+                }
+            }
+            return bestIndex;
+        }
+        TopKLogits topKLogits = null;
+        if (topK < logits.length && topK > 0) {
+            topKLogits = applyTopK(logits);
+            logits = topKLogits.logits();
+        }
+        double maxLogit = Double.NEGATIVE_INFINITY;
+        for (double logit : logits) {
+            maxLogit = Math.max(maxLogit, logit);
+        }
+
+        double[] probabilities = new double[logits.length];
+        double sum = 0.0;
+        for (int i = 0; i < logits.length; i++) {
+            probabilities[i] = Math.exp(
+                    (logits[i] - maxLogit) / temperature
+            );
+            sum += probabilities[i];
+        }
+
+        double randomValue = Math.random() * sum;
+        double cumulative = 0.0;
+        int returnIndex = 0;
+        for (int i = 0; i < probabilities.length; i++) {
+            cumulative += probabilities[i];
+            if (randomValue < cumulative) {
+                returnIndex = i;
+                break;
+            }
+        }
+        if (topKLogits != null) {
+            return topKLogits.indexes()[returnIndex];
+        }
+        return returnIndex;
+    }
+
+    /**
+     * Вычисляет матрицу ошибок
+     *
+     * @param logits       матрица логитов токенов
+     * @param targetTokens таргетная последовательность токенов
+     * @return матрицу ошибок
+     */
     private double[][] calculateErrors(double[][] logits, int[] targetTokens) {
         double[][] probabilities = new double[logits.length][];
         for (int i = 0; i < logits.length; i++) {
@@ -178,26 +309,9 @@ public class GptModel {
         return errors;
     }
 
-    /**
-     * Вычисляет индекс с логита с максимальной вероятностью.
-     *
-     * @param vector входной вектор
-     * @return индекс с логита с максимальной вероятностью
-     */
-    private int calculateIndexWithMaxFrequency(double[] vector) {
-        int indexMax = 0;
-        for (int i = 0; i < vector.length; i++) {
-            if (vector[i] > vector[indexMax]) {
-                indexMax = i;
-            }
-        }
-        return indexMax;
-    }
-
-
     public static class Builder {
 
-        private int transformersBlockCount = 24;
+        private int transformersBlockCount;
         private int vocabularySize;
         private int modelDimension;
         private int inputVectorsCount;
@@ -218,16 +332,25 @@ public class GptModel {
         }
 
         public Builder vocabularySize(int vocabularySize) {
+            if (vocabularySize <= 0) {
+                throw new IllegalArgumentException("Размер словаря токенов должен быть больше 0");
+            }
             this.vocabularySize = vocabularySize;
             return this;
         }
 
         public Builder modelDimension(int modelDimension) {
+            if (modelDimension <= 0) {
+                throw new IllegalArgumentException("Размер вектора должен быть больше 0");
+            }
             this.modelDimension = modelDimension;
             return this;
         }
 
         public Builder inputVectorsCount(int inputVectorsCount) {
+            if (inputVectorsCount <= 0) {
+                throw new IllegalArgumentException("Размер последовательности векторов должен быть больше 0");
+            }
             this.inputVectorsCount = inputVectorsCount;
             return this;
         }
@@ -238,51 +361,86 @@ public class GptModel {
         }
 
         public Builder headsCount(int headsCount) {
+            if (ffnExpansionFactor <= 0) {
+                throw new IllegalArgumentException("Количество 'голов' в многоцелевом механизме самовнимания должно быть больше 0");
+            }
             this.headsCount = headsCount;
             return this;
         }
 
         public Builder ffnExpansionFactor(int ffnExpansionFactor) {
+            if (ffnExpansionFactor <= 0) {
+                throw new IllegalArgumentException("Коэффициент расширения FFN должен быть больше 0");
+            }
             this.ffnExpansionFactor = ffnExpansionFactor;
             return this;
         }
 
         public Builder stride(int stride) {
+            if (stride <= 0) {
+                throw new IllegalArgumentException("Смещение должно быть больше 0");
+            }
             this.stride = stride;
             return this;
         }
 
         public Builder learningRate(double learningRate) {
+            if (learningRate <= 0) {
+                throw new IllegalArgumentException("Коэффициент обучения должен быть больше 0");
+            }
             this.learningRate = learningRate;
             return this;
         }
 
         public Builder topK(int topK) {
+            if (topK < 0) {
+                throw new IllegalArgumentException("Параметр topK не может быть отрицательным числом");
+            }
             this.topK = topK;
             return this;
         }
 
         public Builder temperature(double temperature) {
+            if (temperature < 0) {
+                throw new IllegalArgumentException("'Температура' языковой модели не может быть отрицательным числом");
+            }
             this.temperature = temperature;
             return this;
         }
 
         public Builder beta1(double beta1) {
+            if (beta1 < 0) {
+                throw new IllegalArgumentException("Параметр 'beta1' не может быть отрицательным числом");
+            }
             this.beta1 = beta1;
             return this;
         }
 
         public Builder beta2(double beta2) {
+            if (beta2 < 0) {
+                throw new IllegalArgumentException("Параметр 'beta2' не может быть отрицательным числом");
+            }
             this.beta2 = beta2;
             return this;
         }
 
         public Builder weightDecay(double weightDecay) {
+            if (weightDecay < 0) {
+                throw new IllegalArgumentException("Коэффициент затухания весов не может быть отрицательным числом");
+            }
             this.weightDecay = weightDecay;
             return this;
         }
 
         public GptModel build() {
+            if (topK > vocabularySize) {
+                topK = vocabularySize;
+                //log.warn("Параметр topK больше заданного словаря");
+            }
+            if (stride == 0) {
+                stride = inputVectorsCount;
+                //log.warn("Параметр смещения при формировании тренировочных данных не был задан");
+            }
             //to do добавить проверки!
             Tokenizer tokenizer = new Tokenizer();
             DatasetPreprocessor datasetPreprocessor = new DatasetPreprocessor(inputVectorsCount, stride);
