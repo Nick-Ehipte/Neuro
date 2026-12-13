@@ -1,25 +1,38 @@
 package com.ehipte.neuralnetwork.llm.serialize;
 
 import com.ehipte.neuralnetwork.llm.core.GptModel;
-import tools.jackson.databind.ObjectMapper;
+import lombok.extern.slf4j.Slf4j;
 
-import java.nio.file.Path;
+import java.io.*;
 
+@Slf4j
 public class ModelSaver {
 
-    private final ObjectMapper objectMapper;
+    private final GptModelConverter gptModelConverter;
 
-    public ModelSaver() {
-        this.objectMapper = new ObjectMapper();
+    public ModelSaver(GptModelConverter gptModelConverter) {
+        this.gptModelConverter = gptModelConverter;
     }
 
-    public void saveModel(GptModel model, String filePath) {
-        Path path = Path.of(filePath);
-        objectMapper.writeValue(path, model);
+    public void save(GptModel model, String filePath) {
+        GptModelDto dto = gptModelConverter.toDto(model);
+        try (ObjectOutputStream out =
+                     new ObjectOutputStream(new FileOutputStream(filePath))) {
+            out.writeObject(dto);
+        } catch (IOException e) {
+            log.error("Ошибка при попытке сохранения модели", e);
+            throw new RuntimeException("Ошибка при попытке сохранения модели", e);
+        }
     }
 
-    public GptModel deserialize(String filePath) {
-        Path path = Path.of(filePath);
-        return objectMapper.readValue(path, GptModel.class);
+    public GptModel load(String filePath) {
+        try (ObjectInputStream in =
+                     new ObjectInputStream(new FileInputStream(filePath))) {
+            GptModelDto gptModelDto = (GptModelDto) in.readObject();
+            return gptModelConverter.toModel(gptModelDto);
+        } catch (Exception e) {
+            log.error("Ошибка при попытке загрузки модели из файла", e);
+            throw new RuntimeException("Ошибка при попытке загрузки модели из файла", e);
+        }
     }
 }

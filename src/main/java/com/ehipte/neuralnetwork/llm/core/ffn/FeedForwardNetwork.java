@@ -53,7 +53,7 @@ public class FeedForwardNetwork implements Trainable {
         double[][] matrixAfterActivation = new double[matrix.length][matrix[0].length];
         for (int i = 0; i < matrix.length; i++) {
             for (int j = 0; j < matrix[i].length; j++) {
-                matrix[i][j] = activationFunction.activate(matrix[i][j]);
+                matrixAfterActivation[i][j] = activationFunction.activate(matrix[i][j]);
             }
         }
         return matrixAfterActivation;
@@ -77,6 +77,13 @@ public class FeedForwardNetwork implements Trainable {
             parameters.addAll(layer.getParameters());
         }
         return parameters;
+    }
+
+    @Override
+    public void clearGradients() {
+        for (LinearLayer layer : layers) {
+            layer.clearGradients();
+        }
     }
 
     public static class Builder {

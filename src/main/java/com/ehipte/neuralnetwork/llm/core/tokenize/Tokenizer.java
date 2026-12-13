@@ -2,8 +2,10 @@ package com.ehipte.neuralnetwork.llm.core.tokenize;
 
 import com.ehipte.neuralnetwork.llm.core.tokenize.model.Pair;
 import com.ehipte.neuralnetwork.llm.core.tokenize.model.PairToUpdate;
+import lombok.Getter;
 
 import java.util.*;
+import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -11,51 +13,61 @@ import java.util.stream.Collectors;
 /**
  * Класс осуществляющий токенизацию входящего текста.
  */
+@Getter
 public class Tokenizer {
 
-    private static final Pattern PATTERN = Pattern.compile("[\\p{L}\\p{N}]+|\\s+|[^\\p{L}\\p{N}\\s]");
+    private static final Pattern PATTERN = Pattern.compile("[\\p{L}\\p{N}]+|\\s+|[^\\p{L}\\p{N}\\s]", Pattern.UNICODE_CHARACTER_CLASS);
 
     /**
      * Словарь токенов. Последовательность символов/символ/слово:идентификатор токена
      */
-    private final Map<String, Integer> vocabulary = new HashMap<>();
+    private final Map<String, Integer> vocabulary;
 
     /**
      * Словарь токенов. Идентификатор токена:Последовательность символов/символ/слово
      */
-    private final Map<Integer, String> reverseVocabulary = new HashMap<>();
-
+    private final Map<Integer, String> reverseVocabulary;
 
     /**
      * Ранги слияний
      */
-    private final Map<Integer, Pair> mergeRanks = new TreeMap<>();
+    private final Map<Integer, Pair> mergeRanks;
 
-    /**
-     * Текст разбитый посимвольно.
-     */
-    private List<String> textAsSymbols = new ArrayList<>();
+    private final int vocabularySize;
 
-    /**
-     * Слова в тексте в виде листа символов(строк):частота встречаемости в тексте
-     */
-    private Map<List<String>, Integer> uniqueWordsInSymbols = new HashMap<>();
+    public Tokenizer(int vocabularySize) {
+        this.vocabularySize = vocabularySize;
+        this.vocabulary = new HashMap<>();
+        this.reverseVocabulary = new HashMap<>();
+        this.mergeRanks = new TreeMap<>();
+    }
 
+    public Tokenizer(
+            Map<String, Integer> vocabulary,
+            Map<Integer, Pair> mergeRanks
+    ) {
+        this.vocabulary = vocabulary;
+        this.mergeRanks = mergeRanks;
+        this.vocabularySize = vocabulary.size();
+        this.reverseVocabulary = new TreeMap<>();
+        populateReverseVocabulary();
+    }
 
     /**
      * Тренировка токенизатора, инициализация и заполнение словаря до необходимых значений
      *
-     * @param text           тренировочный текст
-     * @param vocabularySize требуемый размер словаря
+     * @param text тренировочный текст
      */
-    public void train(String text, int vocabularySize) {
+    public void train(String text) {
         List<String> split = splitTextToWords(text);
         //Слова в тексте:частота встречаемости в тексте
-        Map<String, Integer> wordToFrequency = calculateFrequency(split);
-        textAsSymbols = splitTextToSymbols(text);
-        initializeVocabulary(textAsSymbols); // инициализация должна быть при вообще загрузке класса
-        uniqueWordsInSymbols = splitWordsToSymbols(wordToFrequency);
-        bpeProcessing(vocabularySize);
+        Map<String, Long> wordToFrequency = calculateFrequency(split);
+
+        Map<List<String>, Long> uniqueWordsInSymbols = splitWordsToSymbols(wordToFrequency);
+        for (Map.Entry<List<String>, Long> listLongEntry : uniqueWordsInSymbols.entrySet()) {
+            initializeVocabulary(listLongEntry.getKey());
+        }
+        bpeProcessing(vocabularySize, uniqueWordsInSymbols);
         populateReverseVocabulary();
     }
 
@@ -187,9 +199,9 @@ public class Tokenizer {
      * @return словарь слов в виде массива символов и их частота встречаемости в тексте
      * (используются строки для того, чтобы впоследствии менять символы на пары и последовательности)
      */
-    public Map<List<String>, Integer> splitWordsToSymbols(Map<String, Integer> words) {
-        Map<List<String>, Integer> wordsInSymbols = new HashMap<>();
-        for (Map.Entry<String, Integer> entry : words.entrySet()) {
+    public Map<List<String>, Long> splitWordsToSymbols(Map<String, Long> words) {
+        Map<List<String>, Long> wordsInSymbols = new HashMap<>();
+        for (Map.Entry<String, Long> entry : words.entrySet()) {
             char[] symbols = entry.getKey().toCharArray();
             List<String> symbolsInString = new ArrayList<>();
             for (char symbol : symbols) {
@@ -206,51 +218,12 @@ public class Tokenizer {
      * @param text исходный текст разбитый на слова, знаки препинания и пробелы
      * @return словарь слов/знак препинания/пробел: частота встречаемости в тексте
      */
-    public Map<String, Integer> calculateFrequency(List<String> text) {
-        Set<String> words = new HashSet<>(text);
-        Map<String, Integer> wordFrequencies = new HashMap<>();
-        for (String word : words) {
-            int frequency = 0;
-            for (String string : text) {
-                if (word.equals(string)) {
-                    frequency++;
-                }
-            }
-            wordFrequencies.putIfAbsent(word, frequency);
-        }
-        return wordFrequencies;
-    }
-
-    /**
-     * Инициализируем словарь символами
-     *
-     * @param characters исходный текст разбитый посимвольно
-     */
-    // в будущем перевести всё на байты и инициализировать всеми возможными состояниями байта
-    public void initializeVocabulary(List<String> characters) {
-        //добавить спецсимвол <|endoftext|>
-        for (String chars : characters) {
-            vocabulary.putIfAbsent(chars, vocabulary.size());
-        }
-    }
-
-    /**
-     * Добавляем последовательность в словарь
-     *
-     * @param wordToPopulate добавляет последовательность символов в словарь
-     */
-    public void populateVocabulary(String wordToPopulate) {
-        vocabulary.putIfAbsent(wordToPopulate, vocabulary.size());
-    }
-
-
-    /**
-     * Заполняем реверсивный словарь токенов
-     */
-    public void populateReverseVocabulary() {
-        for (Map.Entry<String, Integer> entry : vocabulary.entrySet()) {
-            reverseVocabulary.putIfAbsent(entry.getValue(), entry.getKey());
-        }
+    public Map<String, Long> calculateFrequency(List<String> text) {
+        return text.parallelStream()
+                .collect(Collectors.groupingByConcurrent(
+                        Function.identity(),
+                        Collectors.counting()
+                ));
     }
 
     /**
@@ -258,11 +231,11 @@ public class Tokenizer {
      *
      * @param vocabularySize величина до которой будет производиться наполнение словаря
      */
-    public void bpeProcessing(int vocabularySize) {
+    public void bpeProcessing(int vocabularySize, Map<List<String>, Long> uniqueWordsInSymbols) {
         while (vocabulary.size() < vocabularySize) {
-            Map<PairToUpdate, Integer> pairsFrequency = new HashMap<>();
+            Map<PairToUpdate, Long> pairsFrequency = new HashMap<>();
 
-            for (Map.Entry<List<String>, Integer> entries : uniqueWordsInSymbols.entrySet()) {
+            for (Map.Entry<List<String>, Long> entries : uniqueWordsInSymbols.entrySet()) {
 
                 List<String> wordInSymbolSequence = entries.getKey();
 
@@ -275,7 +248,7 @@ public class Tokenizer {
                             wordInSymbolSequence.get(i + 1)
                     );
                     if (pairsFrequency.containsKey(pairToUpdate)) {
-                        Integer newFrequency = pairsFrequency.get(pairToUpdate) + entries.getValue();
+                        Long newFrequency = pairsFrequency.get(pairToUpdate) + entries.getValue();
                         pairsFrequency.put(pairToUpdate, newFrequency);
                     } else {
                         pairsFrequency.put(pairToUpdate, entries.getValue());
@@ -283,40 +256,12 @@ public class Tokenizer {
                 }
             }
 
-            Optional<Map.Entry<PairToUpdate, Integer>> opt = pairsFrequency.entrySet().stream().max(Map.Entry.comparingByValue());
+            Optional<Map.Entry<PairToUpdate, Long>> opt = pairsFrequency.entrySet().stream().max(Map.Entry.comparingByValue());
             if (opt.isPresent()) {
                 PairToUpdate pair = opt.get().getKey();
                 populateVocabulary(pair.sequence());
-                mergeRanks.put(mergeRanks.size(), new Pair(pair.firstSymbols(), pair.secondSymbols()));
-                replaceSymbolsToCharSequenceInText(pair.sequence(), pair.firstSymbols(), pair.secondSymbols());
-                replaceCharsToCharSequenceInMap(pair.sequence(), pair.firstSymbols(), pair.secondSymbols());
-            }
-        }
-    }
-
-    /**
-     * Заменяем отдельные символы/последовательности символов на одну последовательность символов в тексте
-     *
-     * @param pair           новая последовательность
-     * @param firstSequence  первый символ/последовательность
-     * @param secondSequence второй символ/последовательность
-     */
-    public void replaceSymbolsToCharSequenceInText(String pair, String firstSequence, String secondSequence) {
-        ListIterator<String> iter = textAsSymbols.listIterator();
-
-        while (iter.hasNext()) {
-            String current = iter.next();
-
-            if (current.equals(firstSequence) && iter.hasNext()) {
-                String next = iter.next();
-
-                if (next.equals(secondSequence)) {
-                    iter.remove();
-                    iter.previous();
-                    iter.set(pair);
-                } else {
-                    iter.previous();
-                }
+                mergeRanks.putIfAbsent(mergeRanks.size(), new Pair(pair.firstSymbols(), pair.secondSymbols()));
+                replaceCharsToCharSequenceInMap(pair.sequence(), pair.firstSymbols(), pair.secondSymbols(), uniqueWordsInSymbols);
             }
         }
     }
@@ -328,9 +273,15 @@ public class Tokenizer {
      * @param firstSequence  первый символ/последовательность
      * @param secondSequence второй символ/последовательность
      */
-    public void replaceCharsToCharSequenceInMap(String pair, String firstSequence, String secondSequence) {
-        for (Map.Entry<List<String>, Integer> listIntegerEntry : uniqueWordsInSymbols.entrySet()) {
+    public void replaceCharsToCharSequenceInMap(String pair, String firstSequence, String secondSequence, Map<List<String>, Long> uniqueWordsInSymbols) {
+        for (Map.Entry<List<String>, Long> listIntegerEntry : uniqueWordsInSymbols.entrySet()) {
             List<String> currentWord = listIntegerEntry.getKey();
+            if (currentWord.size() < 2) {
+                continue;
+            }
+            if (!currentWord.contains(firstSequence) || !currentWord.contains(secondSequence)) {
+                continue;
+            }
             ListIterator<String> iter = currentWord.listIterator();
 
             while (iter.hasNext()) {
@@ -351,11 +302,33 @@ public class Tokenizer {
         }
     }
 
-    public Map<String, Integer> getVocabulary() {
-        return vocabulary;
+    /**
+     * Инициализируем словарь символами
+     *
+     * @param characters исходный текст разбитый посимвольно
+     */
+    public void initializeVocabulary(List<String> characters) {
+        //добавить спецсимвол <|endoftext|>
+        for (String chars : characters) {
+            vocabulary.putIfAbsent(chars, vocabulary.size());
+        }
     }
 
-    public Map<Integer, String> getReverseVocabulary() {
-        return reverseVocabulary;
+    /**
+     * Добавляем последовательность в словарь
+     *
+     * @param wordToPopulate добавляет последовательность символов в словарь
+     */
+    public void populateVocabulary(String wordToPopulate) {
+        vocabulary.putIfAbsent(wordToPopulate, vocabulary.size());
+    }
+
+    /**
+     * Заполняем реверсивный словарь токенов
+     */
+    public void populateReverseVocabulary() {
+        for (Map.Entry<String, Integer> entry : vocabulary.entrySet()) {
+            reverseVocabulary.putIfAbsent(entry.getValue(), entry.getKey());
+        }
     }
 }

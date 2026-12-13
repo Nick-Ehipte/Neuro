@@ -80,7 +80,9 @@ public class LinearLayer implements Trainable {
      */
     public void updateWeightsGradients(Parameter<double[][]> parameter, double[][] gradients) {
         for (int i = 0; i < parameter.getGradients().length; i++) {
-            parameter.getGradients()[i] = gradients[i];
+            for (int j = 0; j < parameter.getGradients()[i].length; j++) {
+                parameter.getGradients()[i][j] += gradients[i][j];
+            }
         }
     }
 
@@ -92,7 +94,7 @@ public class LinearLayer implements Trainable {
      */
     public void updateBiasGradients(Parameter<double[]> parameter, double[] gradients) {
         for (int i = 0; i < parameter.getGradients().length; i++) {
-            parameter.getGradients()[i] = gradients[i];
+            parameter.getGradients()[i] += gradients[i];
         }
     }
 
@@ -112,6 +114,14 @@ public class LinearLayer implements Trainable {
     @Override
     public List<Parameter<?>> getParameters() {
         return List.of(weights, bias);
+    }
+
+    @Override
+    public void clearGradients() {
+        for (double[] gradient : weights.getGradients()) {
+            Arrays.fill(gradient, 0);
+        }
+        Arrays.fill(bias.getGradients(), 0);
     }
 
     public int getOutputVectorSize() {

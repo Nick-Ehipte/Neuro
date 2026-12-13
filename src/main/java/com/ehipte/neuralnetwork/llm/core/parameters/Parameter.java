@@ -1,6 +1,15 @@
 package com.ehipte.neuralnetwork.llm.core.parameters;
 
-public abstract class Parameter<V> {
+import lombok.Getter;
+
+import java.io.Serial;
+import java.io.Serializable;
+
+@Getter
+public abstract class Parameter<V> implements Serializable {
+
+    @Serial
+    private static final long serialVersionUID = 1L;
 
     private final V values;
     private final V gradients;
@@ -12,11 +21,4 @@ public abstract class Parameter<V> {
 
     public abstract ParameterType getParameterType();
 
-    public V getValues() {
-        return values;
-    }
-
-    public V getGradients() {
-        return gradients;
-    }
 }

@@ -6,4 +6,5 @@ import java.util.List;
 
 public interface Trainable {
     List<Parameter<?>> getParameters();
+    void clearGradients();
 }

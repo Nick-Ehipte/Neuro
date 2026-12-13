@@ -116,6 +116,14 @@ public class TransformerBlock implements Trainable {
         return parameters;
     }
 
+    @Override
+    public void clearGradients() {
+        attentionLayerNormalizer.clearGradients();
+        multiHeadAttention.clearGradients();
+        ffnLayerNormalizer.clearGradients();
+        ffn.clearGradients();
+    }
+
     public static class Builder {
 
         private int modelDimension;

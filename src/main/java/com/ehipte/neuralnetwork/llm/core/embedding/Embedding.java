@@ -6,6 +6,7 @@ import com.ehipte.neuralnetwork.llm.core.parameters.Parameter;
 import com.ehipte.neuralnetwork.llm.core.weights.NormalInitializer;
 import com.ehipte.neuralnetwork.llm.core.weights.WeightInitializer;
 
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -154,7 +155,9 @@ public class Embedding implements Trainable {
      */
     public void updateGradients(Parameter<double[][]> parameter, double[][] gradients) {
         for (int i = 0; i < parameter.getGradients().length; i++) {
-            parameter.getGradients()[i] = gradients[i];
+            for (int j = 0; j < parameter.getGradients()[i].length; j++) {
+                parameter.getGradients()[i][j] += gradients[i][j];
+            }
         }
     }
 
@@ -175,5 +178,15 @@ public class Embedding implements Trainable {
     @Override
     public List<Parameter<?>> getParameters() {
         return List.of(tokenEmbeddings, positionEmbeddings);
+    }
+
+    @Override
+    public void clearGradients() {
+        for (double[] gradient : tokenEmbeddings.getGradients()) {
+            Arrays.fill(gradient, 0);
+        }
+        for (double[] gradient : positionEmbeddings.getGradients()) {
+            Arrays.fill(gradient, 0);
+        }
     }
 }

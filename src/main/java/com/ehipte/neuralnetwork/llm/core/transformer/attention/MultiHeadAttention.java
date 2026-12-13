@@ -109,6 +109,13 @@ public class MultiHeadAttention implements Trainable {
         return parameters;
     }
 
+    @Override
+    public void clearGradients() {
+        for (SelfAttention head : heads) {
+            head.clearGradients();
+        }
+    }
+
     public static class Builder {
 
         private final List<SelfAttention> heads = new ArrayList<>();

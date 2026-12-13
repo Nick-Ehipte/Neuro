@@ -1,6 +1,12 @@
 package com.ehipte.neuralnetwork.llm.core.parameters;
 
-public class MatrixParameter extends Parameter<double[][]> {
+import java.io.Serial;
+import java.io.Serializable;
+
+public class MatrixParameter extends Parameter<double[][]> implements Serializable {
+
+    @Serial
+    private static final long serialVersionUID = 2L;
 
     private final int firstMatrixSize;
     private final int secondMatrixSize;

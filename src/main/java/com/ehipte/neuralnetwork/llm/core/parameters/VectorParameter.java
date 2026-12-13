@@ -1,6 +1,12 @@
 package com.ehipte.neuralnetwork.llm.core.parameters;
 
-public class VectorParameter extends Parameter<double[]> {
+import java.io.Serial;
+import java.io.Serializable;
+
+public class VectorParameter extends Parameter<double[]> implements Serializable {
+
+    @Serial
+    private static final long serialVersionUID = 3L;
 
     private final int vectorSize;
 

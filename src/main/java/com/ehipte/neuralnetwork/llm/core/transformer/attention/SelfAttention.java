@@ -9,6 +9,7 @@ import com.ehipte.neuralnetwork.llm.core.weights.WeightInitializer;
 import com.ehipte.neuralnetwork.llm.core.weights.XavierWeightsInitializer;
 import com.ehipte.neuralnetwork.llm.utils.Matrix;
 
+import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -245,7 +246,9 @@ public class SelfAttention implements Trainable {
      */
     public void updateGradients(Parameter<double[][]> parameter, double[][] gradients) {
         for (int i = 0; i < parameter.getGradients().length; i++) {
-            parameter.getGradients()[i] = gradients[i];
+            for (int j = 0; j < parameter.getGradients()[i].length; j++) {
+                parameter.getGradients()[i][j] += gradients[i][j];
+            }
         }
     }
 
@@ -276,5 +279,18 @@ public class SelfAttention implements Trainable {
     @Override
     public List<Parameter<?>> getParameters() {
         return List.of(queryWeights, keyWeights, valueWeights);
+    }
+
+    @Override
+    public void clearGradients() {
+        for (double[] gradient : keyWeights.getGradients()) {
+            Arrays.fill(gradient, 0);
+        }
+        for (double[] gradient : queryWeights.getGradients()) {
+            Arrays.fill(gradient, 0);
+        }
+        for (double[] gradient : valueWeights.getGradients()) {
+            Arrays.fill(gradient, 0);
+        }
     }
 }

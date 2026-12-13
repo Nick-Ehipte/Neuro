@@ -13,6 +13,7 @@ import com.ehipte.neuralnetwork.llm.core.tokenize.model.TrainingExample;
 import com.ehipte.neuralnetwork.llm.core.transformer.Dropout;
 import com.ehipte.neuralnetwork.llm.core.transformer.LayerNormalizer;
 import com.ehipte.neuralnetwork.llm.core.transformer.TransformerBlock;
+import lombok.extern.slf4j.Slf4j;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -20,6 +21,7 @@ import java.util.List;
 /**
  * Класс представляющий собой LLM.
  */
+@Slf4j
 public class GptModel {
 
     private final Tokenizer tokenizer;
@@ -33,10 +35,11 @@ public class GptModel {
     private final SoftmaxActivationFunction softmaxFunction;
     private final CrossEntropyLossFunction lossFunction;
     private final AdamW adamW;
+    private final GptModelConfig gptModelConfig;
+    private final TrainingModelConfig trainingModelConfig;
     private double[][] dropoutMask;
-    //to do Задавать извне? через конструктор? должен быть final?
-    private final int maxNewTokens = 32;
-    private double learningRate;
+    //to do Задавать извне? через конструктор?
+    private int maxNewTokens = 32;
     //to do Задавать извне? через конструктор?
     private int topK;
     //to do Задавать извне? через конструктор?
@@ -53,7 +56,8 @@ public class GptModel {
             SoftmaxActivationFunction softmaxFunction,
             CrossEntropyLossFunction lossFunction,
             AdamW adamW,
-            double learningRate,
+            GptModelConfig gptModelConfig,
+            TrainingModelConfig trainingModelConfig,
             int topK,
             double temperature
     ) {
@@ -68,7 +72,8 @@ public class GptModel {
         this.softmaxFunction = softmaxFunction;
         this.lossFunction = lossFunction;
         this.adamW = adamW;
-        this.learningRate = learningRate;
+        this.gptModelConfig = gptModelConfig;
+        this.trainingModelConfig = trainingModelConfig;
         this.topK = topK;
         this.temperature = temperature;
     }
@@ -77,22 +82,43 @@ public class GptModel {
         return new Builder();
     }
 
-    public void train(String inputText) {
+    public void train(String inputText, int batchSize, int stride) {
         List<Integer> encoded = tokenizer.encode(inputText);
-        List<TrainingExample> trainingData = datasetPreprocessor.getTrainingData(encoded);
-        double loss = 0.0;
-        for (TrainingExample trainingExample : trainingData) {
-            List<Integer> collected = new ArrayList<>();
-            for (int i = 0; i < trainingExample.inputTokens().length; i++) {
-                collected.add(trainingExample.inputTokens()[i]);
+        List<TrainingExample> trainingData = datasetPreprocessor.getTrainingData(encoded, stride);
+        if (batchSize >= trainingData.size()) {
+            double loss = 0.0;
+            for (TrainingExample trainingExample : trainingData) {
+                List<Integer> collected = new ArrayList<>();
+                for (int i = 0; i < trainingExample.inputTokens().length; i++) {
+                    collected.add(trainingExample.inputTokens()[i]);
+                }
+                double[][] forwarded = forward(collected, true);
+                double[][] errors = calculateErrors(forwarded, trainingExample.targetTokens());
+                loss += calculateLoss(forwarded, trainingExample.targetTokens());
+                backward(errors);
             }
-            double[][] forwarded = forward(collected, true);
-            double[][] errors = calculateErrors(forwarded, trainingExample.targetTokens());
-            loss += calculateLoss(forwarded, trainingExample.targetTokens());
-            backward(errors);
-            adamW.step();
+            adamW.step(trainingData.size());
+            clearGradients();
+            System.out.println(loss / trainingData.size());
+        } else {
+            for (int i = 0; i + batchSize <= trainingData.size(); i += batchSize) {
+                double loss = 0.0;
+                for (int j = 0; j < batchSize; j++) {
+                    List<Integer> collected = new ArrayList<>();
+                    TrainingExample trainingExample = trainingData.get(i + j);
+                    for (int k = 0; k < trainingExample.inputTokens().length; k++) {
+                        collected.add(trainingExample.inputTokens()[k]);
+                    }
+                    double[][] forwarded = forward(collected, true);
+                    double[][] errors = calculateErrors(forwarded, trainingExample.targetTokens());
+                    loss += calculateLoss(forwarded, trainingExample.targetTokens());
+                    backward(errors);
+                }
+                adamW.step(batchSize);
+                clearGradients();
+                System.out.println(loss / batchSize);
+            }
         }
-        System.out.println(loss / trainingData.size());
     }
 
     /**
@@ -122,9 +148,7 @@ public class GptModel {
      * @return возвращает матрицу логитов
      */
     private double[][] forward(List<Integer> context, boolean isTraining) {
-        //to do тут не нужен лист, нужен просто массив
-        List<int[]> tokensData = datasetPreprocessor.getTokensData(context);
-        double[][] logits = embedding.forward(tokensData.getLast());
+        double[][] logits = embedding.forward(datasetPreprocessor.getTokensData(context));
         if (isTraining) {
             dropoutMask = dropout.generateDropoutMask(logits.length, logits[0].length);
             logits = dropout.applyDropoutMaskAndScale(logits, dropoutMask);
@@ -162,6 +186,32 @@ public class GptModel {
             loss += lossFunction.calculateLoss(probabilities[i][targetTokens[i]]);
         }
         return loss / logits.length;
+    }
+
+    /**
+     * Вычисляет матрицу ошибок
+     *
+     * @param logits       матрица логитов токенов
+     * @param targetTokens таргетная последовательность токенов
+     * @return матрицу ошибок
+     */
+    private double[][] calculateErrors(double[][] logits, int[] targetTokens) {
+        double[][] probabilities = new double[logits.length][];
+        for (int i = 0; i < logits.length; i++) {
+            probabilities[i] = softmaxFunction.activate(logits[i]);
+        }
+        double[][] errors = new double[probabilities.length][];
+        for (int i = 0; i < probabilities.length; i++) {
+            errors[i] = lossFunction.calculateErrors(probabilities[i], targetTokens[i]);
+        }
+
+        for (int i = 0; i < errors.length; i++) {
+            for (int j = 0; j < errors[i].length; j++) {
+                errors[i][j] = errors[i][j] / probabilities.length;
+                ;
+            }
+        }
+        return errors;
     }
 
     public TopKLogits applyTopK(double[] logits) {
@@ -284,29 +334,13 @@ public class GptModel {
         return returnIndex;
     }
 
-    /**
-     * Вычисляет матрицу ошибок
-     *
-     * @param logits       матрица логитов токенов
-     * @param targetTokens таргетная последовательность токенов
-     * @return матрицу ошибок
-     */
-    private double[][] calculateErrors(double[][] logits, int[] targetTokens) {
-        double[][] probabilities = new double[logits.length][];
-        for (int i = 0; i < logits.length; i++) {
-            probabilities[i] = softmaxFunction.activate(logits[i]);
+    private void clearGradients() {
+        embedding.clearGradients();
+        for (TransformerBlock transformer : transformers) {
+            transformer.clearGradients();
         }
-        double[][] errors = new double[probabilities.length][];
-        for (int i = 0; i < probabilities.length; i++) {
-            errors[i] = lossFunction.calculateErrors(probabilities[i], targetTokens[i]);
-        }
-
-        for (int i = 0; i < errors.length; i++) {
-            for (int j = 0; j < errors[i].length; j++) {
-                errors[i][j] = errors[i][j] / probabilities.length;
-            }
-        }
-        return errors;
+        layerNormalizer.clearGradients();
+        finalLayer.clearGradients();
     }
 
     public static class Builder {
@@ -316,15 +350,16 @@ public class GptModel {
         private int modelDimension;
         private int inputVectorsCount;
         private double dropoutRate = 0.1;
-        private int headsCount = 4;
+        private int headsCount;
         private int ffnExpansionFactor = 4;
-        private int stride;
         private double learningRate = 3e-4;
         private int topK;
         private double temperature;
         private double beta1 = 0.9;
         private double beta2 = 0.95;
         private double weightDecay = 0.1;
+        private long step = 1;
+        private Tokenizer tokenizer;
 
         public Builder transformersBlockCount(int transformersBlockCount) {
             this.transformersBlockCount = transformersBlockCount;
@@ -376,14 +411,6 @@ public class GptModel {
             return this;
         }
 
-        public Builder stride(int stride) {
-            if (stride <= 0) {
-                throw new IllegalArgumentException("Смещение должно быть больше 0");
-            }
-            this.stride = stride;
-            return this;
-        }
-
         public Builder learningRate(double learningRate) {
             if (learningRate <= 0) {
                 throw new IllegalArgumentException("Коэффициент обучения должен быть больше 0");
@@ -432,18 +459,44 @@ public class GptModel {
             return this;
         }
 
+        public Builder step(long step) {
+            if (step <= 0) {
+                throw new IllegalArgumentException("Шаг оптимизатора не может быть меньше 1");
+            }
+            this.step = step;
+            return this;
+        }
+
+        public Builder tokenizer(Tokenizer tokenizer) {
+            if (tokenizer.getVocabulary() == null) {
+                throw new IllegalArgumentException("Не задан словарь токенов.");
+            }
+            if (tokenizer.getMergeRanks() == null) {
+                throw new IllegalArgumentException("Не задан словарь рангов слияния.");
+            }
+            this.tokenizer = tokenizer;
+            return this;
+        }
+
         public GptModel build() {
             if (topK > vocabularySize) {
                 topK = vocabularySize;
-                //log.warn("Параметр topK больше заданного словаря");
-            }
-            if (stride == 0) {
-                stride = inputVectorsCount;
-                //log.warn("Параметр смещения при формировании тренировочных данных не был задан");
+                log.warn("Параметр topK больше заданного словаря");
             }
             //to do добавить проверки!
-            Tokenizer tokenizer = new Tokenizer();
-            DatasetPreprocessor datasetPreprocessor = new DatasetPreprocessor(inputVectorsCount, stride);
+            if (vocabularySize == 0) {
+                throw new IllegalArgumentException("Не задан размер словаря токенов.");
+            }
+            Tokenizer tokenizer;
+            if (this.tokenizer != null) {
+                if (this.tokenizer.getVocabulary().size() != vocabularySize) {
+                    throw new IllegalArgumentException("Несовпадение существующего словаря токенов и заданной величины словаря токенов");
+                }
+                tokenizer = this.tokenizer;
+            } else {
+                tokenizer = new Tokenizer(vocabularySize);
+            }
+            DatasetPreprocessor datasetPreprocessor = new DatasetPreprocessor(inputVectorsCount);
             Embedding embedding = new Embedding(vocabularySize, modelDimension, inputVectorsCount);
             Dropout dropout = new Dropout(dropoutRate);
             LayerNormalizer layerNormalizer = new LayerNormalizer(modelDimension, inputVectorsCount);
@@ -464,6 +517,23 @@ public class GptModel {
             SoftmaxActivationFunction softmaxFunction = new SoftmaxActivationFunction();
             CrossEntropyLossFunction lossFunction = new CrossEntropyLossFunction();
 
+            GptModelConfig modelConfig = new GptModelConfig(
+                    vocabularySize,
+                    inputVectorsCount,
+                    modelDimension,
+                    transformersBlockCount,
+                    headsCount,
+                    ffnExpansionFactor
+            );
+
+            TrainingModelConfig trainingConfig = new TrainingModelConfig(
+                    beta1,
+                    beta2,
+                    learningRate,
+                    weightDecay,
+                    dropoutRate
+            );
+
             List<Parameter<?>> parameters = new ArrayList<>();
             parameters.addAll(embedding.getParameters());
             for (TransformerBlock transformer : transformerBlocks) {
@@ -478,6 +548,7 @@ public class GptModel {
                     .beta2(beta2)
                     .learningRate(learningRate)
                     .weightDecay(weightDecay)
+                    .step(step)
                     .build();
 
             return new GptModel(
@@ -492,7 +563,8 @@ public class GptModel {
                     softmaxFunction,
                     lossFunction,
                     adamW,
-                    learningRate,
+                    modelConfig,
+                    trainingConfig,
                     topK,
                     temperature
             );
@@ -509,5 +581,17 @@ public class GptModel {
 
     public Tokenizer getTokenizer() {
         return tokenizer;
+    }
+
+    public AdamW getAdamW() {
+        return adamW;
+    }
+
+    public GptModelConfig getGptModelConfig() {
+        return gptModelConfig;
+    }
+
+    public TrainingModelConfig getTrainingModelConfig() {
+        return trainingModelConfig;
     }
 }

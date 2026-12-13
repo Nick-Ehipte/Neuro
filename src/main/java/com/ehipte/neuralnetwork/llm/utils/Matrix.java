@@ -16,14 +16,15 @@ public class Matrix {
         if (firstMatrix[0].length != secondMatrix.length) {
             throw new IllegalArgumentException("Количество столбцов первой матрицы должно совпадать с количеством строк второй матрицы.");
         }
-        double[][] multiply = new double[firstMatrix.length][secondMatrix[0].length];
+        double[][] multipliedMatrix = new double[firstMatrix.length][secondMatrix[0].length];
         for (int i = 0; i < firstMatrix.length; i++) {
-            for (int j = 0; j < firstMatrix[i].length; j++) {
-                for (int k = 0; k < secondMatrix[0].length; k++) {
-                    multiply[i][k] += firstMatrix[i][j] * secondMatrix[j][k];
+            for (int k = 0; k < secondMatrix.length; k++) {
+                double element = firstMatrix[i][k];
+                for (int j = 0; j < secondMatrix[0].length; j++) {
+                    multipliedMatrix[i][j] += element * secondMatrix[k][j];
                 }
             }
         }
-        return multiply;
+        return multipliedMatrix;
     }
 }

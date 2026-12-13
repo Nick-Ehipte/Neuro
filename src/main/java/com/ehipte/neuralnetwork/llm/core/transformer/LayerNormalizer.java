@@ -156,7 +156,7 @@ public class LayerNormalizer implements Trainable {
      */
     public void updateGradients(Parameter<double[]> parameter, double[] gradients) {
         for (int i = 0; i < parameter.getGradients().length; i++) {
-            parameter.getGradients()[i] = gradients[i];
+            parameter.getGradients()[i] += gradients[i];
         }
     }
 
@@ -217,5 +217,11 @@ public class LayerNormalizer implements Trainable {
     @Override
     public List<Parameter<?>> getParameters() {
         return List.of(scale, shift);
+    }
+
+    @Override
+    public void clearGradients() {
+        Arrays.fill(scale.getGradients(), 0);
+        Arrays.fill(shift.getGradients(), 0);
     }
 }
